@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and lower. Room keeps recent writes in the -wal file, so all three database files
+     are backed up together; without them a restore could lose the latest doses. -->
 <full-backup-content>
     <include domain="database" path="pills.db" />
-    <include domain="sharedpref" path="." />
+    <include domain="database" path="pills.db-wal" />
+    <include domain="database" path="pills.db-shm" />
     <include domain="file" path="datastore/" />
 </full-backup-content>

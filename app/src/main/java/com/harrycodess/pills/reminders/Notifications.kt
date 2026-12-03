@@ -17,6 +17,8 @@ import com.harrycodess.pills.R
 import com.harrycodess.pills.data.Medication
 import com.harrycodess.pills.data.display
 import com.harrycodess.pills.data.doseDetail
+import com.harrycodess.pills.data.stockAmountText
+import com.harrycodess.pills.data.qty
 import com.harrycodess.pills.data.supplyText
 import java.time.Instant
 import java.time.ZoneId
@@ -28,7 +30,13 @@ object Notifications {
     private const val LOW_STOCK_SUMMARY_ID = 1
     private const val TEST_ID = 2
 
-    private fun doseId(medId: Long) = 100_000 + (medId % 1_000_000).toInt()
+    /**
+     * Each dose gets its own notification (tag per medication, id per slot), so a snoozed 8:00
+     * dose and the 12:00 reminder of the same item no longer replace each other.
+     */
+    private fun doseTag(medId: Long) = "dose-$medId"
+    private fun doseNotificationId(slotAt: Long) = (slotAt / 60_000L).toInt()
+    private fun legacyDoseId(medId: Long) = 100_000 + (medId % 1_000_000).toInt()
     private fun lowStockId(medId: Long) = 2_000_000 + (medId % 1_000_000).toInt()
 
     fun createChannels(context: Context) {
@@ -63,22 +71,24 @@ object Notifications {
         )
 
     @SuppressLint("MissingPermission")
-    fun showDose(context: Context, med: Medication, slotAt: Long) {
+    fun showDose(context: Context, med: Medication, slotAt: Long, followUp: Boolean = false) {
         if (!canPost(context)) return
         val time = Instant.ofEpochMilli(slotAt).atZone(ZoneId.systemDefault()).toLocalTime().display()
+        val title = if (followUp) "Did you take ${med.name}?" else "Time for ${med.name}"
+        val text = if (followUp) "Your $time dose isn't logged yet · ${med.doseDetail()}" else "$time · ${med.doseDetail()}"
         val notification = NotificationCompat.Builder(context, CHANNEL_DOSES)
             .setSmallIcon(R.drawable.ic_stat_pill)
             .setColor(ContextCompat.getColor(context, R.color.brand_green))
-            .setContentTitle("Time for ${med.name}")
-            .setContentText("$time · ${med.doseDetail()}")
+            .setContentTitle(title)
+            .setContentText(text)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
-            .setContentIntent(openAppIntent(context, doseId(med.id)))
+            .setContentIntent(openAppIntent(context, legacyDoseId(med.id)))
             .addAction(0, "Taken", ReminderReceiver.actionIntent(context, ReminderReceiver.ACTION_TAKEN, med.id, slotAt))
             .addAction(0, "Snooze", ReminderReceiver.actionIntent(context, ReminderReceiver.ACTION_SNOOZE, med.id, slotAt))
             .build()
-        NotificationManagerCompat.from(context).notify(doseId(med.id), notification)
+        NotificationManagerCompat.from(context).notify(doseTag(med.id), doseNotificationId(slotAt), notification)
     }
 
     @SuppressLint("MissingPermission")
@@ -88,7 +98,7 @@ object Notifications {
             .setSmallIcon(R.drawable.ic_stat_pill)
             .setColor(ContextCompat.getColor(context, R.color.brand_green))
             .setContentTitle("${med.name} is running low")
-            .setContentText("Only ${med.stock} ${med.form.unit(med.stock)} left · ${med.supplyText()}")
+            .setContentText("Only ${med.stockAmountText()} left · ${med.supplyText()}")
             .setAutoCancel(true)
             .setContentIntent(openAppIntent(context, lowStockId(med.id)))
             .build()
@@ -100,7 +110,7 @@ object Notifications {
         if (!canPost(context) || meds.isEmpty()) return
         if (meds.size == 1) return showLowStock(context, meds.first())
         val style = NotificationCompat.InboxStyle()
-        meds.forEach { style.addLine("${it.name}: ${it.stock} left · ${it.supplyText()}") }
+        meds.forEach { style.addLine("${it.name}: ${it.stock.qty()} left · ${it.supplyText()}") }
         val notification = NotificationCompat.Builder(context, CHANNEL_STOCK)
             .setSmallIcon(R.drawable.ic_stat_pill)
             .setColor(ContextCompat.getColor(context, R.color.brand_green))
@@ -127,12 +137,22 @@ object Notifications {
         NotificationManagerCompat.from(context).notify(TEST_ID, notification)
     }
 
-    fun cancelDose(context: Context, medId: Long) =
-        NotificationManagerCompat.from(context).cancel(doseId(medId))
+    fun cancelDose(context: Context, medId: Long, slotAt: Long) {
+        val manager = NotificationManagerCompat.from(context)
+        manager.cancel(doseTag(medId), doseNotificationId(slotAt))
+        manager.cancel(legacyDoseId(medId))
+    }
+
+    fun cancelLowStock(context: Context, medId: Long) =
+        NotificationManagerCompat.from(context).cancel(lowStockId(medId))
 
     fun cancelForMedication(context: Context, medId: Long) {
         val manager = NotificationManagerCompat.from(context)
-        manager.cancel(doseId(medId))
+        val tag = doseTag(medId)
+        context.getSystemService(NotificationManager::class.java).activeNotifications
+            .filter { it.tag == tag }
+            .forEach { manager.cancel(tag, it.id) }
+        manager.cancel(legacyDoseId(medId))
         manager.cancel(lowStockId(medId))
     }
 }

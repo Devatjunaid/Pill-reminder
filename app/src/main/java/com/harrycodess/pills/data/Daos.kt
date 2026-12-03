@@ -34,6 +34,9 @@ interface DoseLogDao {
     @Query("SELECT * FROM dose_logs WHERE slotAt >= :from AND slotAt < :to")
     fun observeBetween(from: Long, to: Long): Flow<List<DoseLog>>
 
+    @Query("SELECT * FROM dose_logs WHERE medId = :medId AND slotAt >= :from AND slotAt < :to")
+    suspend fun forMedicationBetween(medId: Long, from: Long, to: Long): List<DoseLog>
+
     @Query("SELECT * FROM dose_logs WHERE medId = :medId AND slotAt = :slotAt LIMIT 1")
     suspend fun find(medId: Long, slotAt: Long): DoseLog?
 

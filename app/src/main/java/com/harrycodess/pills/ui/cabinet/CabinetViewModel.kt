@@ -55,5 +55,5 @@ class CabinetViewModel(private val repo: PillsRepository) : ViewModel() {
         filter.value = value
     }
 
-    fun refill(med: Medication, amount: Int) = viewModelScope.launch { repo.refill(med.id, amount) }
+    fun refill(med: Medication, amount: Double) = viewModelScope.launch { repo.refill(med.id, amount) }
 }

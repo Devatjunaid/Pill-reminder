@@ -68,14 +68,60 @@ class ScheduleTest {
     @Test
     fun supplyAndLowStock() {
         val twiceDaily = DoseRule(Frequency.DAILY, ALL_DAYS, listOf(t(8), t(20)))
-        assertEquals(5, daysOfSupply(stock = 20, dose = 2, rule = twiceDaily))
+        assertEquals(5, daysOfSupply(stock = 20.0, dose = 2.0, rule = twiceDaily))
         val mwf = DoseRule(Frequency.SPECIFIC_DAYS, DayOfWeek.MONDAY.bit() or DayOfWeek.WEDNESDAY.bit() or DayOfWeek.FRIDAY.bit(), listOf(t(8)))
-        assertEquals(14, daysOfSupply(stock = 6, dose = 1, rule = mwf))
-        assertNull(daysOfSupply(10, 1, DoseRule(Frequency.AS_NEEDED, ALL_DAYS, emptyList())))
-        assertTrue(isLowStock(7, 7, true))
-        assertFalse(isLowStock(7, 7, false))
-        assertFalse(isLowStock(8, 7, true))
-        assertEquals(0, stockAfterDose(1, 2))
+        assertEquals(14, daysOfSupply(stock = 6.0, dose = 1.0, rule = mwf))
+        assertNull(daysOfSupply(10.0, 1.0, DoseRule(Frequency.AS_NEEDED, ALL_DAYS, emptyList())))
+        assertTrue(isLowStock(7.0, 7, true))
+        assertFalse(isLowStock(7.0, 7, false))
+        assertFalse(isLowStock(8.0, 7, true))
+        assertEquals(0.0, stockAfterDose(1.0, 2.0), 0.0)
+    }
+
+    @Test
+    fun halfDosesAndDecimalsDontDrift() {
+        val daily = DoseRule(Frequency.DAILY, ALL_DAYS, listOf(t(8)))
+        assertEquals(20, daysOfSupply(stock = 10.0, dose = 0.5, rule = daily))
+        var stock = 10.3
+        repeat(3) { stock = stockAfterDose(stock, 0.5) }
+        assertEquals(8.8, stock, 0.0)
+        // Taking a dose with too little left only takes what is there, so undo can't add extra.
+        assertEquals(0.5, amountTaken(stock = 0.5, dose = 2.0), 0.0)
+        assertEquals(0.0, amountTaken(stock = 0.0, dose = 1.0), 0.0)
+    }
+
+    @Test
+    fun slotsBeforeTheItemWasAddedAreHidden() {
+        val added = at(saturday, 15).toInstant().toEpochMilli()
+        val med = ScheduledMed(1, DoseRule(Frequency.DAILY, ALL_DAYS, listOf(t(8), t(20))), saturday, startMillis = added)
+        assertEquals(listOf(t(20)), slotsForDate(listOf(med), saturday, zone).map { it.time })
+        assertEquals(2, slotsForDate(listOf(med), saturday.plusDays(1), zone).size)
+    }
+
+    @Test
+    fun exactLogsMatchTheirOwnSlot() {
+        assertEquals(mapOf(20L to 20L), matchTaken(slots = listOf(8L, 20L), logs = listOf(20L)))
+    }
+
+    @Test
+    fun leftoverLogsCoverSlotsAfterATimeChange() {
+        // Taken at 8:00, then the reminder moved to 9:00: the 9:00 slot counts as taken.
+        assertEquals(mapOf(9L to 8L), matchTaken(slots = listOf(9L, 20L), logs = listOf(8L)))
+        // Two slots, two logs at old times: both covered, in time order.
+        assertEquals(mapOf(9L to 7L, 21L to 19L), matchTaken(slots = listOf(21L, 9L), logs = listOf(19L, 7L)))
+        // More logs than slots never covers more slots than exist.
+        assertEquals(1, matchTaken(slots = listOf(9L), logs = listOf(7L, 8L)).size)
+    }
+
+    @Test
+    fun adherenceSurvivesATimeZoneChange() {
+        val karachi = ZoneId.of("Asia/Karachi")
+        val med = ScheduledMed(1, DoseRule(Frequency.DAILY, ALL_DAYS, listOf(t(8))), saturday)
+        // Logged at 08:00 in Karachi, then the phone moved to London.
+        val loggedInKarachi = saturday.atTime(8, 0).atZone(karachi).toInstant().toEpochMilli()
+        val day = adherenceFor(listOf(med), saturday, zone, mapOf(1L to listOf(loggedInKarachi)))
+        assertEquals(1, day.scheduled)
+        assertEquals(1, day.taken)
     }
 
     @Test
@@ -84,7 +130,7 @@ class ScheduleTest {
         val later = ScheduledMed(2, DoseRule(Frequency.DAILY, ALL_DAYS, listOf(t(9))), saturday.plusDays(1))
         val slots = slotsForDate(listOf(daily, later), saturday, zone)
         assertEquals(listOf(1L, 1L), slots.map { it.medId })
-        val taken = setOf(1L to slots[0].epochMillis)
+        val taken = mapOf(1L to listOf(slots[0].epochMillis))
         val day = adherenceFor(listOf(daily, later), saturday, zone, taken)
         assertEquals(2, day.scheduled)
         assertEquals(1, day.taken)

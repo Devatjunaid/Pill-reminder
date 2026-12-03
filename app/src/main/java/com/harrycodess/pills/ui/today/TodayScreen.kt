@@ -120,7 +120,7 @@ fun TodayScreen(onAdd: () -> Unit, onEdit: (Long) -> Unit) {
                 return@LazyColumn
             }
             item { ProgressCard(state) }
-            item { WeekStrip(state.week, state.date, onSelect = vm::select) }
+            item { WeekStrip(state.week, state.date, state.today, onSelect = vm::select) }
             if (state.total == 0 && !state.loading) {
                 item {
                     Text(
@@ -229,8 +229,7 @@ private fun ProgressCard(state: TodayState) {
 }
 
 @Composable
-private fun WeekStrip(week: List<LocalDate>, selected: LocalDate, onSelect: (LocalDate) -> Unit) {
-    val today = LocalDate.now()
+private fun WeekStrip(week: List<LocalDate>, selected: LocalDate, today: LocalDate, onSelect: (LocalDate) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         week.forEach { day ->
             val isSelected = day == selected
@@ -323,7 +322,6 @@ private fun AsNeededRow(med: Medication, takenToday: Int, onTake: () -> Unit, on
             }
             OutlinedButton(
                 onClick = onTake,
-                enabled = med.stock > 0,
                 border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
                 modifier = Modifier.heightIn(min = 44.dp),
             ) { Text("Take") }

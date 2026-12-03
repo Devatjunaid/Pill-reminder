@@ -106,6 +106,36 @@ fun SettingsScreen() {
                 }
             }
             Divider()
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Remind again if not taken", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "If a dose isn't marked as taken, ask again after a while.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 15, 30, 60).forEach { minutes ->
+                        FilterChip(
+                            selected = settings.followUpMinutes == minutes,
+                            onClick = { update { it.copy(followUpMinutes = minutes) } },
+                            label = { Text(if (minutes == 0) "Off" else "$minutes min") },
+                        )
+                    }
+                }
+                if (settings.followUpMinutes > 0) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Up to", style = MaterialTheme.typography.bodyMedium)
+                        listOf(1, 2, 3).forEach { count ->
+                            FilterChip(
+                                selected = settings.followUpCount == count,
+                                onClick = { update { it.copy(followUpCount = count) } },
+                                label = { Text(if (count == 1) "once" else "$count times") },
+                            )
+                        }
+                    }
+                }
+            }
+            Divider()
             ActionRow(
                 title = "Send a test notification",
                 subtitle = "Check that reminders show up on this phone",

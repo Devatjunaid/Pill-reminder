@@ -29,6 +29,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.content.Intent
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.LocalContext
+import com.harrycodess.pills.R
+import com.harrycodess.pills.data.stockAmountText
 import com.harrycodess.pills.data.supplyText
 import com.harrycodess.pills.domain.DayAdherence
 import com.harrycodess.pills.ui.EmptyState
@@ -41,12 +51,33 @@ import java.util.Locale
 fun InsightsScreen() {
     val vm = appViewModel { InsightsViewModel(it.repository) }
     val state by vm.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    fun shareReport() {
+        val appName = context.getString(R.string.app_name)
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_SUBJECT, "$appName: adherence report")
+            .putExtra(Intent.EXTRA_TEXT, vm.reportText(appName))
+        context.startActivity(Intent.createChooser(send, "Share report"))
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item { Text("Insights", style = MaterialTheme.typography.headlineMedium) }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Insights", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                if (!state.loading && state.hasSchedule) {
+                    FilledTonalButton(onClick = { shareReport() }) {
+                        Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Share report")
+                    }
+                }
+            }
+        }
         if (!state.loading && !state.hasSchedule) {
             item {
                 EmptyState(
@@ -97,7 +128,7 @@ fun InsightsScreen() {
                         Column(Modifier.weight(1f)) {
                             Text(med.name, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "${med.stock} ${med.form.unit(med.stock)} left · ${med.supplyText()}",
+                                "${med.stockAmountText()} left · ${med.supplyText()}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.tertiary,
                             )

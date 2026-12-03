@@ -46,6 +46,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.harrycodess.pills.data.cleanQtyInput
+import com.harrycodess.pills.data.parseQty
+import com.harrycodess.pills.data.stockAmountText
 import com.harrycodess.pills.data.Medication
 import com.harrycodess.pills.data.isLow
 import com.harrycodess.pills.data.doseText
@@ -204,7 +207,7 @@ private fun CabinetCard(med: Medication, onOpen: () -> Unit, onRefill: () -> Uni
                     }
                 }
             }
-            val progress = if (med.packSize <= 0) 0f else (med.stock.toFloat() / med.packSize).coerceIn(0f, 1f)
+            val progress = if (med.packSize <= 0.0) 0f else (med.stock / med.packSize).toFloat().coerceIn(0f, 1f)
             LinearProgressIndicator(
                 progress = { maxOf(progress, if (med.stock > 0) 0.04f else 0f) },
                 color = if (med.isLow) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
@@ -226,22 +229,22 @@ private fun CabinetCard(med: Medication, onOpen: () -> Unit, onRefill: () -> Uni
 }
 
 @Composable
-private fun RefillDialog(med: Medication, onDismiss: () -> Unit, onConfirm: (Int) -> Unit) {
+private fun RefillDialog(med: Medication, onDismiss: () -> Unit, onConfirm: (Double) -> Unit) {
     var text by remember { mutableStateOf("") }
-    val amount = text.toIntOrNull()
+    val amount = parseQty(text)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Refill ${med.name}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "You have ${med.stock} ${med.form.unit(med.stock)}. How many are you adding?",
+                    "You have ${med.stockAmountText()}. How many are you adding?",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(30, 60, 90).forEach { preset ->
                         FilterChip(
-                            selected = amount == preset,
+                            selected = amount == preset.toDouble(),
                             onClick = { text = preset.toString() },
                             label = { Text("+$preset") },
                         )
@@ -249,11 +252,11 @@ private fun RefillDialog(med: Medication, onDismiss: () -> Unit, onConfirm: (Int
                 }
                 OutlinedTextField(
                     value = text,
-                    onValueChange = { v -> text = v.filter { it.isDigit() }.take(5) },
+                    onValueChange = { v -> text = cleanQtyInput(v) },
                     label = { Text("Amount") },
                     suffix = { Text(med.form.unitPlural) },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
             }
         },

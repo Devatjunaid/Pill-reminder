@@ -13,12 +13,12 @@ android {
         applicationId = "com.harrycodess.pills"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.1.0"
 
         // ---------------------------------------------------------------
-        // AdMob IDs. These are Google's official TEST IDs.
-        // Replace all three with your own IDs before publishing.
+        // Live AdMob IDs, used by release builds. Debug builds swap in
+        // Google's test IDs below, so testing never touches live ads.
         // ---------------------------------------------------------------
         manifestPlaceholders["admobAppId"] = "ca-app-pub-1948347222012540~2861763712"
         buildConfigField("String", "ADMOB_BANNER_ID", "\"ca-app-pub-1948347222012540/5764182667\"")
@@ -27,6 +27,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Google's official test IDs. Tapping live ads on your own test phone counts as an
+            // invalid click and can get the AdMob account limited or suspended.
+            manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
+            buildConfigField("String", "ADMOB_BANNER_ID", "\"ca-app-pub-3940256099942544/9214589741\"")
+            buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"ca-app-pub-3940256099942544/1033173712\"")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -50,6 +57,12 @@ android {
         compose = true
         buildConfig = true
     }
+}
+
+ksp {
+    // Room writes each database version's schema here. Commit the folder: migrations are
+    // checked against it.
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {

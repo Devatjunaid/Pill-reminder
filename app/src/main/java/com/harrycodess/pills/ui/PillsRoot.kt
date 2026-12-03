@@ -65,11 +65,12 @@ fun PillsRoot() {
 
     Scaffold(
         bottomBar = {
-            if (onTab) {
-                Column {
-                    BannerAd()
-                    BottomBar(current = route, nav = nav)
-                }
+            Column {
+                // Always composed, so the AdView survives a trip to the add/edit screen instead of
+                // being destroyed and re-requested. It is hidden and paused there, away from the
+                // Save button, so it can't be tapped by accident.
+                BannerAd(visible = onTab)
+                if (onTab) BottomBar(current = route, nav = nav)
             }
         },
     ) { padding ->

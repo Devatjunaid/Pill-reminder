@@ -22,15 +22,15 @@ data class Medication(
     val kind: MedKind = MedKind.SUPPLEMENT,
     val form: MedForm = MedForm.TABLET,
     val strength: String = "",
-    /** Units taken per intake: tablets, capsules, ml, ... */
-    val dose: Int = 1,
+    /** Units taken per intake: tablets, capsules, ml, ... Halves and decimals are allowed (0.5 tablet, 2.5 ml). */
+    val dose: Double = 1.0,
     val frequency: Frequency = Frequency.DAILY,
     val daysMask: Int = ALL_DAYS,
     val times: List<LocalTime> = listOf(LocalTime.of(8, 0)),
     val meal: MealTiming = MealTiming.ANY,
-    val stock: Int = 0,
+    val stock: Double = 0.0,
     /** Largest stock seen since the last refill; the cabinet's progress bar is stock / packSize. */
-    val packSize: Int = 0,
+    val packSize: Double = 0.0,
     val refillReminder: Boolean = true,
     val lowThreshold: Int = 7,
     /** Set once the "running low" notification has fired, cleared when stock goes back up. */
@@ -48,5 +48,13 @@ val Medication.isLow: Boolean get() = isLowStock(stock, lowThreshold, refillRemi
 
 val Medication.daysLeft: Int? get() = daysOfSupply(stock, dose, rule)
 
+/** Slots up to an hour before the item was added still show, so a dose just taken can be logged. */
+private const val START_GRACE_MS = 60 * 60_000L
+
 fun Medication.scheduled(zone: ZoneId = ZoneId.systemDefault()) =
-    ScheduledMed(id, rule, Instant.ofEpochMilli(createdAt).atZone(zone).toLocalDate())
+    ScheduledMed(
+        id = id,
+        rule = rule,
+        startDate = Instant.ofEpochMilli(createdAt - START_GRACE_MS).atZone(zone).toLocalDate(),
+        startMillis = createdAt - START_GRACE_MS,
+    )

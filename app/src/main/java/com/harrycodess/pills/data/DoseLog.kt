@@ -23,5 +23,6 @@ data class DoseLog(
     val medId: Long,
     val slotAt: Long,
     val takenAt: Long,
-    val amount: Int,
+    /** What this dose actually took out of stock (less than the dose when stock ran out); undo puts it back. */
+    val amount: Double,
 )

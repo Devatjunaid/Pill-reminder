@@ -11,7 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -29,27 +31,38 @@ import com.harrycodess.pills.BuildConfig
 
 private const val TAG = "BannerAd"
 
-/** Minimum gap between any two banner requests, and the first wait after a failure. */
-private const val MIN_GAP_MS = 10_000L
-
-/** Longest wait between retries when AdMob keeps returning no ad. */
-private const val MAX_RETRY_MS = 60_000L
-
 /**
- * Shared by every banner instance, so leaving a tab screen and coming back
- * doesn't fire a fresh request each time.
+ * Manual requests are rare on purpose. After the first ad loads, the SDK refreshes the banner on
+ * the interval set in the AdMob console; extra requests on top of that only add unfilled
+ * requests and lower the match rate.
+ *
+ * The old code retried every 10-60 s for as long as AdMob had no ad (an endless loop of
+ * unfilled requests) and destroyed and re-requested the banner every time the user opened
+ * the add/edit screen.
  */
+private const val MIN_GAP_MS = 30_000L
+
+/** Waits before the manual retries after a failed request; after these, only the SDK's own refresh. */
+private val RETRY_DELAYS_MS = longArrayOf(60_000L, 180_000L)
+
+/** Shared by every banner instance so a recreated banner (rotation) doesn't request right away. */
 private object BannerThrottle {
     var lastRequestAt = 0L
-    var lastFailed = false
-    var retryDelay = MIN_GAP_MS
+    var failedRetries = 0
 }
 
-/** Anchored adaptive banner. Takes no space until the ads SDK is ready. */
+/**
+ * Anchored adaptive banner. Takes no space until the ads SDK is ready.
+ *
+ * Keep it composed across screens so the AdView isn't recreated (each new AdView is a new
+ * request). Pass [visible] = false to hide it: it collapses and is paused, so it makes no
+ * requests and no refreshes while hidden.
+ */
 @Composable
-fun BannerAd(modifier: Modifier = Modifier) {
+fun BannerAd(visible: Boolean, modifier: Modifier = Modifier) {
     val ready by Ads.ready.collectAsStateWithLifecycle()
     if (!ready) return
+    val isVisible by rememberUpdatedState(visible)
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val context = LocalContext.current
@@ -66,14 +79,26 @@ fun BannerAd(modifier: Modifier = Modifier) {
             }
         }
 
+        val controller = remember(adView) { BannerController() }
+
         DisposableEffect(adView, lifecycleOwner) {
-            var pendingRetry: Runnable? = null
-            var loadWhenResumed = false
+            var pending: Runnable? = null
+            var hasLoadedOnce = false
+
+            fun active() = isVisible && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+
+            /** Paused while in the background or hidden: the SDK then makes no refresh requests. */
+            fun syncPaused() {
+                val shouldRun = active()
+                if (shouldRun == controller.running) return
+                controller.running = shouldRun
+                if (shouldRun) adView.resume() else adView.pause()
+            }
 
             fun load() {
-                // Never request while the app is in the background; wait until it's visible again.
-                if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                    loadWhenResumed = true
+                // Never request in the background or while hidden; wait until it's on screen again.
+                if (!active()) {
+                    controller.loadWhenActive = true
                     return
                 }
                 BannerThrottle.lastRequestAt = SystemClock.elapsedRealtime()
@@ -81,59 +106,69 @@ fun BannerAd(modifier: Modifier = Modifier) {
             }
 
             fun loadAfter(delayMs: Long) {
-                pendingRetry?.let(handler::removeCallbacks)
-                pendingRetry = Runnable { load() }.also { handler.postDelayed(it, delayMs) }
+                pending?.let(handler::removeCallbacks)
+                pending = Runnable { load() }.also { handler.postDelayed(it, delayMs) }
             }
 
             adView.adListener = object : AdListener() {
                 override fun onAdLoaded() {
-                    BannerThrottle.lastFailed = false
-                    BannerThrottle.retryDelay = MIN_GAP_MS
+                    hasLoadedOnce = true
+                    BannerThrottle.failedRetries = 0
                 }
 
                 override fun onAdFailedToLoad(error: LoadAdError) {
                     Log.w(TAG, "Banner failed: code=${error.code} ${error.message}")
-                    BannerThrottle.lastFailed = true
-                    // Code 1 means wrong or mismatched IDs: retrying can't fix it.
-                    if (error.code == AdRequest.ERROR_CODE_INVALID_REQUEST) return
-                    loadAfter(BannerThrottle.retryDelay)
-                    // 10 s, 20 s, 40 s, then every 60 s while AdMob has no ad to give.
-                    BannerThrottle.retryDelay = (BannerThrottle.retryDelay * 2).coerceAtMost(MAX_RETRY_MS)
+                    // Wrong IDs can't be fixed by retrying, and once an ad has loaded the SDK's own
+                    // refresh keeps trying, so a manual retry would double the requests.
+                    if (error.code == AdRequest.ERROR_CODE_INVALID_REQUEST || hasLoadedOnce) return
+                    val retry = BannerThrottle.failedRetries
+                    if (retry >= RETRY_DELAYS_MS.size) return
+                    BannerThrottle.failedRetries = retry + 1
+                    loadAfter(RETRY_DELAYS_MS[retry])
                 }
             }
 
-            // First request for this banner: respect the gap since the previous request.
+            // First request for this banner: respect the gap since the previous one.
             val sinceLast = SystemClock.elapsedRealtime() - BannerThrottle.lastRequestAt
-            val gap = if (BannerThrottle.lastFailed) BannerThrottle.retryDelay else MIN_GAP_MS
-            loadAfter((gap - sinceLast).coerceAtLeast(0L))
+            loadAfter((MIN_GAP_MS - sinceLast).coerceAtLeast(0L))
+
+            controller.onActiveChanged = {
+                syncPaused()
+                if (active() && controller.loadWhenActive) {
+                    controller.loadWhenActive = false
+                    load()
+                }
+            }
 
             val observer = LifecycleEventObserver { _, event ->
-                when (event) {
-                    Lifecycle.Event.ON_RESUME -> {
-                        adView.resume()
-                        if (loadWhenResumed) {
-                            loadWhenResumed = false
-                            load()
-                        }
-                    }
-                    Lifecycle.Event.ON_PAUSE -> adView.pause()
-                    else -> Unit
+                if (event == Lifecycle.Event.ON_RESUME || event == Lifecycle.Event.ON_PAUSE) {
+                    controller.onActiveChanged()
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
 
             onDispose {
-                pendingRetry?.let(handler::removeCallbacks)
+                controller.onActiveChanged = {}
+                pending?.let(handler::removeCallbacks)
                 lifecycleOwner.lifecycle.removeObserver(observer)
                 adView.destroy()
             }
         }
 
+        LaunchedEffect(visible, controller) { controller.onActiveChanged() }
+
         key(adView) {
             AndroidView(
                 factory = { adView },
-                modifier = Modifier.fillMaxWidth().height(adSize.height.dp),
+                modifier = Modifier.fillMaxWidth().height(if (visible) adSize.height.dp else 0.dp),
             )
         }
     }
+}
+
+private class BannerController {
+    /** True while the AdView is resumed. A new AdView starts out running. */
+    var running = true
+    var loadWhenActive = false
+    var onActiveChanged: () -> Unit = {}
 }

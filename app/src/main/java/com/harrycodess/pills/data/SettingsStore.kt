@@ -18,6 +18,10 @@ data class AppSettings(
     /** Minutes after midnight for the daily low-stock reminder. */
     val lowStockMinuteOfDay: Int = 10 * 60,
     val askedNotificationPermission: Boolean = false,
+    /** Minutes after a missed reminder to remind again; 0 turns follow-ups off. */
+    val followUpMinutes: Int = 30,
+    /** How many follow-ups to send for one dose. */
+    val followUpCount: Int = 2,
 ) {
     val lowStockTime: LocalTime get() = LocalTime.of(lowStockMinuteOfDay / 60, lowStockMinuteOfDay % 60)
 }
@@ -31,6 +35,8 @@ class SettingsStore(private val context: Context) {
         val daily = booleanPreferencesKey("daily_low_stock")
         val lowTime = intPreferencesKey("low_stock_minute")
         val asked = booleanPreferencesKey("asked_notification_permission")
+        val followUp = intPreferencesKey("follow_up_minutes")
+        val followUpCount = intPreferencesKey("follow_up_count")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { it.toSettings() }
@@ -45,6 +51,8 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.daily] = next.dailyLowStockReminder
             prefs[Keys.lowTime] = next.lowStockMinuteOfDay
             prefs[Keys.asked] = next.askedNotificationPermission
+            prefs[Keys.followUp] = next.followUpMinutes
+            prefs[Keys.followUpCount] = next.followUpCount
         }
     }
 
@@ -56,6 +64,8 @@ class SettingsStore(private val context: Context) {
             dailyLowStockReminder = this[Keys.daily] ?: d.dailyLowStockReminder,
             lowStockMinuteOfDay = this[Keys.lowTime] ?: d.lowStockMinuteOfDay,
             askedNotificationPermission = this[Keys.asked] ?: d.askedNotificationPermission,
+            followUpMinutes = this[Keys.followUp] ?: d.followUpMinutes,
+            followUpCount = this[Keys.followUpCount] ?: d.followUpCount,
         )
     }
 }

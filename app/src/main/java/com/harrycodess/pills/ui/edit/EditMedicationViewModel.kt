@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.harrycodess.pills.data.Medication
 import com.harrycodess.pills.data.PillsRepository
+import com.harrycodess.pills.data.parseQty
+import com.harrycodess.pills.data.qtyPlain
 import com.harrycodess.pills.domain.ALL_DAYS
 import com.harrycodess.pills.domain.Frequency
 import com.harrycodess.pills.domain.MealTiming
@@ -21,7 +23,7 @@ data class EditForm(
     val kind: MedKind = MedKind.SUPPLEMENT,
     val form: MedForm = MedForm.TABLET,
     val strength: String = "",
-    val dose: Int = 1,
+    val dose: Double = 1.0,
     val frequency: Frequency = Frequency.DAILY,
     val daysMask: Int = ALL_DAYS,
     val times: List<LocalTime> = listOf(LocalTime.of(8, 0)),
@@ -58,6 +60,8 @@ class EditMedicationViewModel(
     val events: StateFlow<EditEvent?> = _events.asStateFlow()
 
     private var original: Medication? = null
+    /** The stock text as first shown, to tell whether the user edited it. */
+    private var originalStockText: String? = null
 
     init {
         viewModelScope.launch {
@@ -74,7 +78,7 @@ class EditMedicationViewModel(
                     daysMask = med.daysMask,
                     times = med.times,
                     meal = med.meal,
-                    stock = med.stock.toString(),
+                    stock = med.stock.qtyPlain(),
                     refillReminder = med.refillReminder,
                     lowThreshold = med.lowThreshold.toString(),
                     colorIndex = med.colorIndex,
@@ -85,6 +89,7 @@ class EditMedicationViewModel(
                 val count = repo.allMedications().size
                 EditForm(lowThreshold = settings.defaultLowThreshold.toString(), colorIndex = count)
             }
+            originalStockText = form.stock
             _state.value = EditState(loading = false, isNew = med == null, form = form)
         }
     }
@@ -119,7 +124,11 @@ class EditMedicationViewModel(
         }
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
-            val base = original ?: Medication(name = f.name)
+            // Start from the latest saved row: a dose may have been taken from a notification
+            // while this screen was open, and its stock change must not be overwritten.
+            val latest = original?.let { repo.getMedication(it.id) }
+            val base = latest ?: original ?: Medication(name = f.name)
+            val stock = if (latest != null && f.stock == originalStockText) latest.stock else parseQty(f.stock) ?: 0.0
             repo.save(
                 base.copy(
                     name = f.name.trim(),
@@ -131,7 +140,7 @@ class EditMedicationViewModel(
                     daysMask = if (f.frequency == Frequency.SPECIFIC_DAYS) f.daysMask else ALL_DAYS,
                     times = if (f.frequency == Frequency.AS_NEEDED) emptyList() else f.times,
                     meal = f.meal,
-                    stock = f.stock.toIntOrNull() ?: 0,
+                    stock = stock,
                     refillReminder = f.refillReminder,
                     lowThreshold = f.lowThreshold.toIntOrNull() ?: 0,
                     colorIndex = f.colorIndex,

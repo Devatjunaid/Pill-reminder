@@ -45,13 +45,29 @@ object ReminderScheduler {
         setAlarm(context, at, doseIntent(context, ReminderReceiver.ACTION_DOSE, med.id, at, doseRequest(med.id)))
     }
 
+    /** Snoozes are per dose: snoozing one dose no longer replaces another dose's snooze. */
     fun snooze(context: Context, medId: Long, slotAt: Long, minutes: Int) {
         val at = System.currentTimeMillis() + minutes * 60_000L
-        setAlarm(context, at, doseIntent(context, ReminderReceiver.ACTION_SNOOZE_FIRE, medId, slotAt, snoozeRequest(medId)))
+        setAlarm(context, at, slotIntent(context, ReminderReceiver.ACTION_SNOOZE_FIRE, "snooze", medId, slotAt))
     }
 
+    /** "Did you take it?" reminder for a dose that is still not logged [minutes] after its reminder. */
+    fun scheduleFollowUp(context: Context, medId: Long, slotAt: Long, attempt: Int, minutes: Int) {
+        val at = System.currentTimeMillis() + minutes * 60_000L
+        setAlarm(context, at, slotIntent(context, ReminderReceiver.ACTION_FOLLOW_UP, "follow-up", medId, slotAt, attempt))
+    }
+
+    fun cancelFollowUp(context: Context, medId: Long, slotAt: Long) {
+        cancelPending(context, slotIntent(context, ReminderReceiver.ACTION_FOLLOW_UP, "follow-up", medId, slotAt))
+    }
+
+    /**
+     * Cancels the next reminder. Per-dose snoozes and follow-ups can't be listed, but they check
+     * that the medication still exists when they fire and do nothing if it was deleted.
+     */
     fun cancel(context: Context, medId: Long) {
         cancelPending(context, doseIntent(context, ReminderReceiver.ACTION_DOSE, medId, 0, doseRequest(medId)))
+        // Snooze alarm as stored by version 1.0.2 and earlier.
         cancelPending(context, doseIntent(context, ReminderReceiver.ACTION_SNOOZE_FIRE, medId, 0, snoozeRequest(medId)))
     }
 
@@ -86,6 +102,26 @@ object ReminderScheduler {
             .putExtra(ReminderReceiver.EXTRA_SLOT_AT, slotAt)
         return PendingIntent.getBroadcast(
             context, requestCode, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
+    private fun slotIntent(
+        context: Context,
+        action: String,
+        kind: String,
+        medId: Long,
+        slotAt: Long,
+        attempt: Int = 1,
+    ): PendingIntent {
+        val intent = Intent(context, ReminderReceiver::class.java)
+            .setAction(action)
+            .setData(ReminderReceiver.doseUri(kind, medId, slotAt))
+            .putExtra(ReminderReceiver.EXTRA_MED_ID, medId)
+            .putExtra(ReminderReceiver.EXTRA_SLOT_AT, slotAt)
+            .putExtra(ReminderReceiver.EXTRA_ATTEMPT, attempt)
+        return PendingIntent.getBroadcast(
+            context, 0, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }

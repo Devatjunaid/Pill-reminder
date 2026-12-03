@@ -74,7 +74,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.harrycodess.pills.ads.Interstitials
 import com.harrycodess.pills.data.display
+import com.harrycodess.pills.data.cleanQtyInput
+import com.harrycodess.pills.data.qty
 import com.harrycodess.pills.domain.Frequency
 import com.harrycodess.pills.domain.MealTiming
 import com.harrycodess.pills.domain.MedForm
@@ -99,6 +102,10 @@ fun EditMedicationScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val event by vm.events.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    // The interstitial can only be shown after saving here, so this is the one place it loads.
+    LaunchedEffect(Unit) { Interstitials.preload(context) }
 
     LaunchedEffect(event) {
         when (event) {
@@ -241,8 +248,8 @@ private fun FormFields(state: EditState, vm: EditMedicationViewModel) {
             Text("Dose per intake", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Stepper(
                 value = f.dose,
-                label = "${f.dose} ${f.form.unit(f.dose)}",
-                onChange = { d -> vm.edit { it.copy(dose = d.coerceIn(1, 50)) } },
+                label = "${f.dose.qty()} ${f.form.unit(f.dose)}",
+                onChange = { d -> vm.edit { it.copy(dose = d.coerceIn(DOSE_STEP, MAX_DOSE)) } },
             )
         }
     }
@@ -372,11 +379,11 @@ private fun FormFields(state: EditState, vm: EditMedicationViewModel) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             OutlinedTextField(
                 value = f.stock,
-                onValueChange = { v -> vm.edit { it.copy(stock = v.filter(Char::isDigit).take(5)) } },
+                onValueChange = { v -> vm.edit { it.copy(stock = cleanQtyInput(v)) } },
                 label = { Text("Currently on hand") },
                 suffix = { Text(f.form.unitPlural) },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -393,7 +400,7 @@ private fun FormFields(state: EditState, vm: EditMedicationViewModel) {
             if (f.refillReminder) {
                 OutlinedTextField(
                     value = f.lowThreshold,
-                    onValueChange = { v -> vm.edit { it.copy(lowThreshold = v.filter(Char::isDigit).take(4)) } },
+                    onValueChange = { v -> vm.edit { it.copy(lowThreshold = cleanQtyInput(v).filter(Char::isDigit).take(4)) } },
                     label = { Text("Remind me when this many are left") },
                     suffix = { Text(f.form.unitPlural) },
                     singleLine = true,
@@ -452,8 +459,12 @@ private fun ChoiceTile(label: String, selected: Boolean, onClick: () -> Unit, mo
     }
 }
 
+/** Doses go up and down in halves: 0.5 tablet, 1.5 capsules, 2.5 ml. */
+private const val DOSE_STEP = 0.5
+private const val MAX_DOSE = 50.0
+
 @Composable
-private fun Stepper(value: Int, label: String, onChange: (Int) -> Unit) {
+private fun Stepper(value: Double, label: String, onChange: (Double) -> Unit) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -462,8 +473,8 @@ private fun Stepper(value: Int, label: String, onChange: (Int) -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
             FilledTonalIconButton(
-                onClick = { onChange(value - 1) },
-                enabled = value > 1,
+                onClick = { onChange(value - DOSE_STEP) },
+                enabled = value > DOSE_STEP,
                 modifier = Modifier.semantics { contentDescription = "Decrease dose" },
             ) {
                 Text("−", style = MaterialTheme.typography.titleLarge)
@@ -475,7 +486,8 @@ private fun Stepper(value: Int, label: String, onChange: (Int) -> Unit) {
                 modifier = Modifier.weight(1f),
             )
             FilledTonalIconButton(
-                onClick = { onChange(value + 1) },
+                onClick = { onChange(value + DOSE_STEP) },
+                enabled = value < MAX_DOSE,
                 modifier = Modifier.semantics { contentDescription = "Increase dose" },
             ) {
                 Text("+", style = MaterialTheme.typography.titleLarge)

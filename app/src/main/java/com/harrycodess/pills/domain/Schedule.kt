@@ -21,6 +21,7 @@ enum class MedForm(val label: String, val unitSingular: String, val unitPlural: 
     DROPS("Drops", "drop", "drops");
 
     fun unit(count: Int) = if (count == 1) unitSingular else unitPlural
+    fun unit(count: Double) = if (count == 1.0) unitSingular else unitPlural
 }
 
 enum class MealTiming(val label: String) {
@@ -83,19 +84,34 @@ data class DoseRule(
 }
 
 /** Whole days the stock lasts at the scheduled rate, or null when the rule has no schedule. */
-fun daysOfSupply(stock: Int, dose: Int, rule: DoseRule): Int? {
+fun daysOfSupply(stock: Double, dose: Double, rule: DoseRule): Int? {
     val unitsPerWeek = rule.dosesPerWeek() * dose
-    if (unitsPerWeek <= 0) return null
-    return stock.coerceAtLeast(0) * 7 / unitsPerWeek
+    if (unitsPerWeek <= 0.0) return null
+    return Math.floor(stock.coerceAtLeast(0.0) * 7 / unitsPerWeek + 1e-9).toInt()
 }
 
-fun isLowStock(stock: Int, threshold: Int, refillReminder: Boolean): Boolean =
+fun isLowStock(stock: Double, threshold: Int, refillReminder: Boolean): Boolean =
     refillReminder && stock <= threshold
 
-/** Stock after taking one dose; never below zero. */
-fun stockAfterDose(stock: Int, dose: Int): Int = (stock - dose).coerceAtLeast(0)
+/** Rounds a quantity to 3 decimals so repeated half-doses don't drift (10.3 - 0.5 = 9.8, not 9.800000001). */
+fun roundQty(value: Double): Double = Math.round(value * 1000.0) / 1000.0
 
-data class ScheduledMed(val id: Long, val rule: DoseRule, val startDate: LocalDate)
+/** Stock after taking one dose; never below zero. */
+fun stockAfterDose(stock: Double, dose: Double): Double = roundQty((stock - dose).coerceAtLeast(0.0))
+
+/** How much one dose actually takes out of [stock]: never more than is left. */
+fun amountTaken(stock: Double, dose: Double): Double = roundQty(stock - stockAfterDose(stock, dose))
+
+/**
+ * A scheduled medication. Slots before [startMillis] (the moment it was added, less a grace period)
+ * are not shown, so an item added at 3 pm doesn't start with a "missed" 8 am dose.
+ */
+data class ScheduledMed(
+    val id: Long,
+    val rule: DoseRule,
+    val startDate: LocalDate,
+    val startMillis: Long = Long.MIN_VALUE,
+)
 
 data class Slot(val medId: Long, val time: LocalTime, val epochMillis: Long)
 
@@ -103,25 +119,51 @@ data class Slot(val medId: Long, val time: LocalTime, val epochMillis: Long)
 fun slotsForDate(meds: List<ScheduledMed>, date: LocalDate, zone: ZoneId): List<Slot> =
     meds.filter { !date.isBefore(it.startDate) }
         .flatMap { med ->
-            med.rule.slotsOn(date).map { time ->
-                Slot(med.id, time, date.atTime(time).atZone(zone).toInstant().toEpochMilli())
-            }
+            med.rule.slotsOn(date)
+                .map { time -> Slot(med.id, time, date.atTime(time).atZone(zone).toInstant().toEpochMilli()) }
+                .filter { it.epochMillis >= med.startMillis }
         }
         .sortedBy { it.epochMillis }
+
+/**
+ * Pairs one medication's scheduled slots on a day with the doses logged for it that day, and
+ * returns slot -> logged slotAt for every slot that counts as taken.
+ *
+ * A log whose time matches a slot exactly covers that slot. Logs left over (because the reminder
+ * time was edited, or the phone moved to another time zone after the dose was logged) cover the
+ * remaining slots in time order. This keeps a dose from being shown as not taken, and taken twice.
+ */
+fun matchTaken(slots: List<Long>, logs: List<Long>): Map<Long, Long> {
+    val result = LinkedHashMap<Long, Long>()
+    val logSet = logs.toSet()
+    val unmatchedSlots = mutableListOf<Long>()
+    for (slot in slots.sorted()) {
+        if (slot in logSet) result[slot] = slot else unmatchedSlots += slot
+    }
+    val leftoverLogs = logs.filter { it !in result.values }.distinct().sorted()
+    unmatchedSlots.zip(leftoverLogs).forEach { (slot, log) -> result[slot] = log }
+    return result
+}
 
 data class DayAdherence(val date: LocalDate, val scheduled: Int, val taken: Int) {
     val ratio: Float get() = if (scheduled == 0) 0f else taken.toFloat() / scheduled
 }
 
-/** [taken] holds (medId, slot epoch millis) pairs of logged doses. */
+/** [logsByMed] holds, per medication id, the slotAt values of its logged doses. */
 fun adherenceFor(
     meds: List<ScheduledMed>,
     date: LocalDate,
     zone: ZoneId,
-    taken: Set<Pair<Long, Long>>,
+    logsByMed: Map<Long, List<Long>>,
 ): DayAdherence {
+    val from = date.atStartOfDay(zone).toInstant().toEpochMilli()
+    val to = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
     val slots = slotsForDate(meds, date, zone)
-    return DayAdherence(date, slots.size, slots.count { (it.medId to it.epochMillis) in taken })
+    val taken = slots.groupBy { it.medId }.entries.sumOf { (medId, medSlots) ->
+        val logs = logsByMed[medId].orEmpty().filter { it in from until to }
+        matchTaken(medSlots.map { it.epochMillis }, logs).size
+    }
+    return DayAdherence(date, slots.size, taken)
 }
 
 /**
