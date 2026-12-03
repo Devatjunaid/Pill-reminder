@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pills &amp; Supplements Counter and Reminder</string>
+    <!-- Shorter label under the launcher icon, where long names get cut off. -->
+    <string name="launcher_name">Pills &amp; Supplements</string>
+</resources>

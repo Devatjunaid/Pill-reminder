@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification icon: a white capsule. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:pivotX="12"
+        android:pivotY="12"
+        android:rotation="-40">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M7,7.5h10a4.5,4.5 0,0 1,0 9h-10a4.5,4.5 0,0 1,0 -9zM7,9.5a2.5,2.5 0,0 0,0 5h5v-5z" />
+    </group>
+</vector>
